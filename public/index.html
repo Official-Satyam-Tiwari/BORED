@@ -111,7 +111,8 @@
 <template id="tpl_out">
   <div style="margin-top:16px">
     <label>Send this link</label>
-    <div class="row"><input readonly onclick="this.select()"><button class="btn ghost" data-act="copy">Copy</button><button class="btn ghost hidden" data-act="share">Share</button></div>
+    <input readonly onclick="this.select()" style="margin-bottom:8px">
+    <div><button class="btn ghost" data-act="copy">Copy</button><a class="btn ghost" data-act="wa" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">WhatsApp</a><button class="btn ghost hidden" data-act="share">Share</button></div>
     <p class="meta"></p>
   </div>
 </template>
@@ -178,6 +179,8 @@ function showLink(outId, data) {
   const done = () => note.textContent = 'Copied! Paste it in chat.';
   box.querySelector('[data-act="copy"]').onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(inp.value) : Promise.reject())
     .then(done, () => { inp.select(); document.execCommand('copy'); done(); });
+  const say = data.cert ? `${data.to} is Sikandar!` : data.r ? 'My solution:' : data.n ? 'Bandar. Solve it again:' : 'Bored? Wanna solve a problem?';
+  box.querySelector('[data-act="wa"]').href = 'https://wa.me/?text=' + encodeURIComponent(say + ' ' + inp.value);
   if (navigator.share) { const b = box.querySelector('[data-act="share"]'); b.classList.remove('hidden'); b.onclick = () => navigator.share({ url: inp.value }).catch(() => {}); }
 }
 
