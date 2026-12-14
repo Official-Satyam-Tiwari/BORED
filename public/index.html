@@ -152,12 +152,12 @@ const $ = id => document.getElementById(id);
 let me = localStorage.getItem('og_name');
 let msg = null, other = '';
 const LV = ['', 'easy', 'medium', 'Bandar-level'];
-const draftId = Math.random().toString(36).slice(2, 8);
 
 const clean = s => s.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 20);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = (k, v) => { if (v !== undefined) return localStorage.setItem(k, JSON.stringify(v)); try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const fp = () => location.hash.slice(-20);
+const hashStr = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+const fp = () => hashStr(location.hash);
 
 // ---------- Links: text is compressed, photos travel as raw bytes ----------
 const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
@@ -260,7 +260,7 @@ const pair = o => [me, o].sort().join('|');
 const getScore = o => (store('og_sc') || {})[pair(o)] || {};
 function setScore(o, s) { const all = store('og_sc') || {}; all[pair(o)] = s; store('og_sc', all); }
 function mergeScore(o, sc) {
-  if (!o || o === me || !sc) return;
+  if (!o || o === me || !sc || !(me in sc) || !(o in sc)) return;
   const cur = getScore(o); let changed = false;
   for (const n of [me, o]) if ((sc[n] || 0) > (cur[n] || 0)) { cur[n] = sc[n]; changed = true; }
   if (changed) setScore(o, cur);
@@ -298,13 +298,16 @@ function makeChallenge() {
   const body = forms.f_new.read();
   if (!body.t && !body.c && !body.i) return alert('Write something, add code, or add a photo.');
   const h = $('nh').value.trim(), l = +$('nl').value, g = $('ng').checked;
-  const data = { f: me, id: draftId, ...body };
+  const m = Math.min(Math.max(Math.round(+$('nm').value) || 0, 0), 600);
+  // Same problem = same id (so double clicks don't duplicate), new problem = new id
+  const id = hashStr([me, JSON.stringify(body), h, l, g, m].join('|'));
+  const data = { f: me, id, ...body };
   if (h) data.h = h;
   if (l) data.l = l;
   if (g) data.g = 1;
-  const m = Math.round(+$('nm').value); if (m > 0) data.m = Math.min(m, 600);
+  if (m) data.m = m;
   if (other && !g) withScore(data, other);
-  addHist('sent:' + draftId, g ? 'group' : 'sent', g ? '' : other, body.t || 'code/photo problem');
+  addHist('sent:' + id, g ? 'group' : 'sent', g ? '' : other, body.t || 'code/photo problem');
   showLink('out_new', data);
 }
 
