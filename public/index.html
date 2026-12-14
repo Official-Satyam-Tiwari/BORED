@@ -9,8 +9,10 @@
 <meta property="og:description" content="Bored? Wanna solve a problem?">
 <meta name="theme-color" content="#fafafa">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23111'/%3E%3Ctext x='8' y='12.5' font-size='12' font-family='monospace' fill='%23fff' text-anchor='middle'%3E%3F%3C/text%3E%3C/svg%3E">
+<script>if ((localStorage.getItem('og_theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark') document.documentElement.classList.add('dark');</script>
 <style>
-  :root { --fg:#111; --bg:#fafafa; --mute:#888; --line:#ddd; --ok:#1a7f37; --bad:#c0392b; }
+  :root { --fg:#111; --bg:#fafafa; --card:#fff; --code:#f3f3f3; --mute:#888; --line:#ddd; --ok:#1a7f37; --bad:#c0392b; --note:#fff8e1; --noteb:#e0b000; color-scheme:light; }
+  :root.dark { --fg:#e6e6e6; --bg:#121212; --card:#1b1b1b; --code:#242424; --mute:#8a8a8a; --line:#333; --ok:#4cc26a; --bad:#ff6b5e; --note:#2a2412; --noteb:#a88a1a; color-scheme:dark; }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.5 ui-monospace,Menlo,Consolas,monospace; color:var(--fg); background:var(--bg); }
   main { max-width:600px; margin:40px auto; padding:0 16px; }
@@ -19,33 +21,35 @@
   .sub, .meta { color:var(--mute); }
   .sub { margin:0 0 24px; } .meta { font-size:13px; }
   label { display:block; }
-  input, textarea { width:100%; font:inherit; font-size:16px; border-radius:0; -webkit-appearance:none; padding:8px; border:1px solid var(--line); background:#fff; margin:4px 0 12px; }
+  input, textarea { width:100%; font:inherit; font-size:16px; border-radius:0; -webkit-appearance:none; padding:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); margin:4px 0 12px; }
   textarea { min-height:90px; resize:vertical; }
   textarea.code { min-height:120px; font-size:14px; tab-size:2; }
-  .btn { font:inherit; padding:10px 14px; margin:0 4px 8px 0; border-radius:0; -webkit-appearance:none; border:1px solid var(--fg); background:var(--fg); color:#fff; cursor:pointer; }
+  .btn { font:inherit; padding:10px 14px; margin:0 4px 8px 0; border-radius:0; -webkit-appearance:none; border:1px solid var(--fg); background:var(--fg); color:var(--bg); cursor:pointer; }
   .btn.ghost { background:none; color:var(--fg); }
   .link { background:none; border:0; padding:0; font:inherit; color:var(--mute); text-decoration:underline; cursor:pointer; margin-right:12px; }
-  .card { border:1px solid var(--line); background:#fff; padding:16px; margin-bottom:16px; }
+  .card { border:1px solid var(--line); background:var(--card); padding:16px; margin-bottom:16px; }
   .q { white-space:pre-wrap; font-size:17px; margin:8px 0; }
-  pre { background:#f3f3f3; padding:10px; overflow:auto; font-size:13px; margin:8px 0; }
+  pre { background:var(--code); padding:10px; overflow:auto; font-size:13px; margin:8px 0; }
   img.att { max-width:100%; border:1px solid var(--line); margin:8px 0; display:block; }
   .ok { color:var(--ok); } .bad { color:var(--bad); }
   .row { display:flex; gap:8px; } .row input { margin:0; min-width:0; } .row .btn { margin:0; flex:none; }
   .hidden { display:none; }
   a { color:inherit; }
-  .note { background:#fff8e1; border-left:3px solid #e0b000; padding:8px 10px; margin:8px 0; white-space:pre-wrap; }
+  .note { background:var(--note); border-left:3px solid var(--noteb); padding:8px 10px; margin:8px 0; white-space:pre-wrap; }
   #timer { font-size:28px; font-weight:bold; margin:4px 0; }
   #timer.low { color:var(--bad); }
   details.orig { margin:8px 0; }
   .btn:disabled { opacity:.4; cursor:default; }
   summary { cursor:pointer; }
+  header { display:flex; justify-content:space-between; align-items:baseline; }
+  footer { margin:40px 0 24px; }
   #nl-badge-frame { display:none !important; }
   @media (max-width:480px) { main { margin:20px auto; padding:0 12px; } .card { padding:12px; } .q { font-size:16px; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>Office Game</h1>
+  <header><h1>Office Game</h1><button class="link" id="theme" onclick="toggleTheme()" style="margin:0"></button></header>
   <p class="sub">Bored? Wanna solve a problem? · <a href="#" onclick="$('about').classList.toggle('hidden');return false">about</a></p>
   <div id="about" class="card hidden">
     <p style="margin-top:0">A small vibe-coded app, made for fun to play with friends and colleagues.</p>
@@ -97,6 +101,7 @@
       <div id="out_new"></div>
     </div>
   </section>
+  <footer class="meta">Created by <a href="https://github.com/Official-Satyam-Tiwari" target="_blank" rel="noopener">Satyam Tiwari</a> · <a href="https://github.com/Official-Satyam-Tiwari/BORED" target="_blank" rel="noopener">GitHub</a></footer>
 </main>
 
 <template id="tpl_compose">
@@ -317,6 +322,14 @@ function boot() {
   }
 }
 
+function toggleTheme(save = true) {
+  const dark = save ? !document.documentElement.classList.contains('dark') : document.documentElement.classList.contains('dark');
+  document.documentElement.classList.toggle('dark', dark);
+  if (save) localStorage.setItem('og_theme', dark ? 'dark' : 'light');
+  $('theme').textContent = dark ? 'light' : 'dark';
+  document.querySelector('meta[name="theme-color"]').content = dark ? '#121212' : '#fafafa';
+}
+toggleTheme(false);
 composer('f_new', 'describe the problem…'); composer('f_sol', 'write your solution…');
 // Read the link, and never trust its contents
 const num = (v, max) => { v = Math.floor(+v); return v > 0 ? Math.min(v, max) : 0; };
