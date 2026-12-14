@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Office Game</title>
+<meta name="description" content="Bored? Wanna solve a problem?">
+<meta property="og:title" content="Office Game">
+<meta property="og:description" content="Bored? Wanna solve a problem?">
+<meta name="theme-color" content="#fafafa">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23111'/%3E%3Ctext x='8' y='12.5' font-size='12' font-family='monospace' fill='%23fff' text-anchor='middle'%3E%3F%3C/text%3E%3C/svg%3E">
+<style>
+  :root { --fg:#111; --bg:#fafafa; --mute:#888; --line:#ddd; --ok:#1a7f37; --bad:#c0392b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 ui-monospace,Menlo,Consolas,monospace; color:var(--fg); background:var(--bg); }
+  main { max-width:600px; margin:40px auto; padding:0 16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h3 { font-size:16px; }
+  .sub, .meta { color:var(--mute); }
+  .sub { margin:0 0 24px; } .meta { font-size:13px; }
+  label { display:block; }
+  input, textarea { width:100%; font:inherit; font-size:16px; border-radius:0; -webkit-appearance:none; padding:8px; border:1px solid var(--line); background:#fff; margin:4px 0 12px; }
+  textarea { min-height:90px; resize:vertical; }
+  textarea.code { min-height:120px; font-size:14px; tab-size:2; }
+  .btn { font:inherit; padding:10px 14px; margin:0 4px 8px 0; border-radius:0; -webkit-appearance:none; border:1px solid var(--fg); background:var(--fg); color:#fff; cursor:pointer; }
+  .btn.ghost { background:none; color:var(--fg); }
+  .link { background:none; border:0; padding:0; font:inherit; color:var(--mute); text-decoration:underline; cursor:pointer; margin-right:12px; }
+  .card { border:1px solid var(--line); background:#fff; padding:16px; margin-bottom:16px; }
+  .q { white-space:pre-wrap; font-size:17px; margin:8px 0; }
+  pre { background:#f3f3f3; padding:10px; overflow:auto; font-size:13px; margin:8px 0; }
+  img.att { max-width:100%; border:1px solid var(--line); margin:8px 0; display:block; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .row { display:flex; gap:8px; } .row input { margin:0; min-width:0; } .row .btn { margin:0; flex:none; }
+  .hidden { display:none; }
+  a { color:inherit; }
+  .note { background:#fff8e1; border-left:3px solid #e0b000; padding:8px 10px; margin:8px 0; white-space:pre-wrap; }
+  #timer { font-size:28px; font-weight:bold; margin:4px 0; }
+  #timer.low { color:var(--bad); }
+  details.orig { margin:8px 0; }
+  .btn:disabled { opacity:.4; cursor:default; }
+  summary { cursor:pointer; }
+  @media (max-width:480px) { main { margin:20px auto; padding:0 12px; } .card { padding:12px; } .q { font-size:16px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Office Game</h1>
+  <p class="sub">Bored? Wanna solve a problem? · <a href="#" onclick="$('about').classList.toggle('hidden');return false">about</a></p>
+  <div id="about" class="card hidden">
+    <p style="margin-top:0">A small vibe-coded app, made for fun to play with friends and colleagues.</p>
+    <p>Jo jita woh Sikandar, warna Bandar. (ufff... satyam)</p>
+    <p class="meta" style="margin-bottom:0">No accounts, no server, no tracking. Everything lives in the link. Please don't ask AI for the answers.</p>
+  </div>
+
+  <section id="login" class="hidden">
+    <label>Pick a username <span class="meta">(letters, numbers, . _ -)</span></label>
+    <div class="row"><input id="uname" placeholder="e.g. satyam" maxlength="20" autocapitalize="off" autocomplete="off" autocorrect="off" onkeydown="if(event.key==='Enter')setName()"><button class="btn" onclick="setName()">Go</button></div>
+  </section>
+
+  <section id="app" class="hidden">
+    <p class="meta">You are <b id="me"></b> · <a href="#" onclick="logout();return false">change</a></p>
+
+    <!-- Incoming: a challenge or a reply -->
+    <div id="view" class="card hidden">
+      <div id="vmeta" class="meta"></div>
+      <div id="timer" class="hidden"></div>
+      <div id="vbody"></div>
+      <details id="hintbox" class="meta hidden"><summary>hint</summary><span id="hint"></span></details>
+      <!-- Verdict on someone's solution -->
+      <div id="verdict" class="hidden">
+        <label>Your comment</label>
+        <textarea id="vc" maxlength="500" placeholder="nailed it! / close, but what about negative numbers?" style="min-height:60px"></textarea>
+        <button class="btn" onclick="accept()">Solved it</button>
+        <button class="btn ghost" onclick="reject()">Not quite, try again</button>
+        <div id="out_v"></div>
+      </div>
+    </div>
+
+    <div id="certbox" class="hidden"></div>
+
+    <!-- Reply with a solution -->
+    <div id="solve" class="hidden">
+      <h3>Your solution</h3>
+      <div id="f_sol"></div>
+      <button class="btn" onclick="makeReply()">Get reply link</button>
+      <div id="out_sol"></div>
+    </div>
+
+    <!-- Create a new challenge -->
+    <div id="make">
+      <h3 id="maketitle">Create a challenge</h3>
+      <div id="f_new"></div>
+      <label>Hint <span class="meta">optional</span></label><input id="nh" maxlength="200">
+      <label>Time limit in minutes <span class="meta">optional</span></label><input id="nm" type="number" inputmode="numeric" min="1" max="600" placeholder="e.g. 5">
+      <button class="btn" onclick="makeChallenge()">Get link</button>
+      <div id="out_new"></div>
+    </div>
+  </section>
+</main>
+
+<template id="tpl_compose">
+  <textarea data-k="t" maxlength="2000" placeholder="describe the problem…"></textarea>
+  <div class="meta" style="margin:-6px 0 10px">
+    <button class="link" data-act="code">+ code</button>
+    <button class="link" data-act="photo">+ photo</button>
+    <input type="file" accept="image/*" class="hidden" data-k="file">
+  </div>
+  <textarea data-k="c" class="code hidden" maxlength="4000" placeholder="paste code here" spellcheck="false"></textarea>
+  <div data-k="pv" class="hidden"><img class="att"><button class="link" data-act="rmphoto">remove photo</button></div>
+</template>
+<template id="tpl_out">
+  <div style="margin-top:16px">
+    <label>Send this link</label>
+    <div class="row"><input readonly onclick="this.select()"><button class="btn ghost" data-act="copy">Copy</button><button class="btn ghost hidden" data-act="share">Share</button></div>
+    <p class="meta"></p>
+  </div>
+</template>
+
+<script>
+const $ = id => document.getElementById(id);
+let me = localStorage.getItem('og_name');
+let msg = null;
+
+const clean = s => s.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 20);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const enc = o => { const b = new TextEncoder().encode(JSON.stringify(o)); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); };
+const dec = s => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0))));
+
+// Shrink a photo so it fits in a link (~40 KB)
+function shrink(file) {
+  return new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => {
+      let out = '';
+      for (const [px, q] of [[700, .6], [550, .5], [400, .45]]) {
+        const k = Math.min(1, px / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+        cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+        out = cv.toDataURL('image/jpeg', q); if (out.length < 60000) break;
+      }
+      URL.revokeObjectURL(img.src); ok(out);
+    };
+    img.onerror = fail; img.src = URL.createObjectURL(file);
+  });
+}
+
+// Composer: text + optional code + optional photo
+const forms = {};
+function composer(id, ph) {
+  const root = $(id); root.append($('tpl_compose').content.cloneNode(true));
+  root.querySelector('[data-k="t"]').placeholder = ph;
+  const q = k => root.querySelector(`[data-k="${k}"]`);
+  const f = { photo: '', root };
+  root.querySelector('[data-act="code"]').onclick = () => { q('c').classList.toggle('hidden'); q('c').focus(); };
+  root.querySelector('[data-act="photo"]').onclick = () => q('file').click();
+  root.querySelector('[data-act="rmphoto"]').onclick = () => { f.photo = ''; q('pv').classList.add('hidden'); q('file').value = ''; };
+  q('file').onchange = async e => { const file = e.target.files[0]; if (!file) return;
+    try { f.photo = await shrink(file); q('pv').querySelector('img').src = f.photo; q('pv').classList.remove('hidden'); } catch { alert("Couldn't read that image."); } };
+  q('c').onkeydown = e => { if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '  '); } };
+  f.read = () => { const o = {}; const t = q('t').value.trim(), c = q('c').value.replace(/\s+$/, '');
+    if (t) o.t = t; if (c && !q('c').classList.contains('hidden')) o.c = c; if (f.photo) o.i = f.photo; return o; };
+  forms[id] = f;
+}
+// Render text/code/photo safely
+function render(o) {
+  let h = '';
+  if (o.t) h += `<div class="q">${esc(o.t)}</div>`;
+  if (o.c) h += `<pre><code>${esc(o.c)}</code></pre>`;
+  if (o.i && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(o.i)) h += `<img class="att" src="${o.i}">`;
+  return h;
+}
+function showLink(outId, data) {
+  const box = $(outId); box.innerHTML = ''; box.append($('tpl_out').content.cloneNode(true));
+  const inp = box.querySelector('input'), note = box.querySelector('p');
+  inp.value = location.origin + location.pathname + '#' + enc(data);
+  const kb = Math.round(inp.value.length / 1024);
+  note.textContent = kb > 30 ? `Link is ${kb} KB because of the photo. Some chat apps may cut long links.` : '';
+  const done = () => note.textContent = 'Copied! Paste it in chat.';
+  box.querySelector('[data-act="copy"]').onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(inp.value) : Promise.reject())
+    .then(done, () => { inp.select(); document.execCommand('copy'); done(); });
+  if (navigator.share) { const b = box.querySelector('[data-act="share"]'); b.classList.remove('hidden'); b.onclick = () => navigator.share({ url: inp.value }).catch(() => {}); }
+}
+
+function setName() { const n = clean($('uname').value); if (!n) return alert('Use letters, numbers, dot, dash or underscore.'); localStorage.setItem('og_name', n); me = n; boot(); }
+function logout() { localStorage.removeItem('og_name'); location.reload(); }
+
+function makeChallenge() {
+  const body = forms.f_new.read();
+  if (!body.t && !body.c && !body.i) return alert('Write something, add code, or add a photo.');
+  const h = $('nh').value.trim();
+  const data = { f: me, ...body };
+  if (h) data.h = h;
+  const m = Math.round(+$('nm').value); if (m > 0) data.m = Math.min(m, 600);
+  showLink('out_new', data);
+}
+
+// The problem itself, carried along replies so it can be sent again
+const problem = m => { const p = {}; for (const k of ['t', 'c', 'i', 'h', 'm']) if (m[k]) p[k] = m[k]; return p; };
+const short = (p = {}) => (p.t || (p.c ? 'a code problem' : 'a photo problem')).slice(0, 140);
+
+function makeReply() {
+  const body = forms.f_sol.read();
+  if (!body.t && !body.c && !body.i) return alert('Write your solution first.');
+  stopTimer();
+  showLink('out_sol', { r: 1, f: me, p: problem(msg), k: msg.k || 1, e: elapsed(), ...body });
+}
+
+// Verdict on a reply
+function reject() {
+  const n = $('vc').value.trim();
+  if (!n) return alert('Tell them what is missing, so they can try again.');
+  showLink('out_v', { f: me, ...problem(msg.p || {}), n, k: (msg.k || 1) + 1 });
+  $('out_v').querySelector('label').textContent = `Send this back to ${msg.f}`;
+}
+function accept() {
+  if (msg.p?.m && msg.e > msg.p.m * 60) {
+    $('out_v').innerHTML = `<p class="bad">Over the time limit, so no certificate. ${esc(msg.f)} is Bandar this time.</p>`;
+    $('verdict').querySelectorAll('button').forEach(b => b.disabled = true); showMake(); return;
+  }
+  const c = { cert: 1, to: msg.f, by: me, o: short(msg.p), n: $('vc').value.trim(), k: msg.k || 1, e: msg.e, m: msg.p?.m, d: Date.now() };
+  showCert(c, `Send ${msg.f} their certificate`);
+  $('verdict').classList.add('hidden');
+  showMake();
+}
+
+// Certificate: drawn as an image the solver can save or paste anywhere
+function wrap(g, text, x, y, maxW, lh, maxLines) {
+  const words = String(text).replace(/\s+/g, ' ').split(' '); let line = '', n = 0;
+  for (let i = 0; i < words.length; i++) {
+    const test = line ? line + ' ' + words[i] : words[i];
+    if (g.measureText(test).width > maxW && line) {
+      if (++n === maxLines) { g.fillText(line + ' ...', x, y); return y + lh; }
+      g.fillText(line, x, y); line = words[i]; y += lh;
+    } else line = test;
+  }
+  if (line) { g.fillText(line, x, y); y += lh; }
+  return y;
+}
+function certImage(c) {
+  const W = 1000, H = 700, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'), serif = 'Georgia, "Times New Roman", serif', gold = '#b8860b';
+  g.fillStyle = '#fffdf5'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = gold; g.lineWidth = 4; g.strokeRect(24, 24, W - 48, H - 48); g.lineWidth = 1.5; g.strokeRect(36, 36, W - 72, H - 72);
+  g.textAlign = 'center';
+  g.fillStyle = gold; g.font = `16px ${serif}`; g.fillText('C E R T I F I C A T E', W / 2, 100);
+  g.fillStyle = '#111'; g.font = `bold 64px ${serif}`;
+  g.fillText(c.to === me ? 'You are Sikandar' : `${c.to} is Sikandar`, W / 2, 200);
+  g.font = `italic 30px ${serif}`; g.fillStyle = '#444'; g.fillText(c.to, W / 2, 255);
+  const how = c.k > 1 ? `after ${c.k} rounds` : 'on the first attempt';
+  const time = c.e != null ? `, in ${fmt(c.e)}` + (c.m ? ` (limit ${c.m}m)` : '') : '';
+  g.font = `22px ${serif}`; g.fillStyle = '#111'; g.fillText(`solved the problem set by ${c.by} ${how}${time}`, W / 2, 315);
+  g.fillStyle = '#f6f1e1'; g.fillRect(150, 345, W - 300, 120);
+  g.fillStyle = '#333'; g.font = '18px ui-monospace, Menlo, Consolas, monospace';
+  wrap(g, c.o, W / 2, 385, W - 340, 28, 3);
+  if (c.n) { g.font = `italic 20px ${serif}`; g.fillStyle = '#555'; wrap(g, `"${c.n}" - ${c.by}`, W / 2, 520, W - 260, 28, 2); }
+  g.font = `14px ${serif}`; g.fillStyle = '#888'; g.fillText(`${new Date(c.d).toDateString()}  ·  Office Game`, W / 2, H - 70);
+  return cv.toDataURL('image/png');
+}
+function showCert(c, label) {
+  const box = $('certbox'), src = certImage(c);
+  box.innerHTML = `<img class="att" src="${src}" alt="certificate"><a class="meta" download="sikandar-${esc(c.to)}.png" href="${src}">download image</a><div id="out_c"></div>`;
+  box.classList.remove('hidden');
+  if (label) { showLink('out_c', c); $('out_c').querySelector('label').textContent = label; }
+}
+
+// Timer: starts when the link is first opened (remembered across reloads)
+let t0 = 0, tick = null;
+const fmt = s => s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm ' + (s % 60) + 's' : Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm';
+const elapsed = () => t0 ? Math.round((Date.now() - t0) / 1000) : undefined;
+function startTimer() {
+  const key = 'og_t:' + location.hash.slice(-40) + (msg.k || 1);
+  t0 = +localStorage.getItem(key) || Date.now(); localStorage.setItem(key, t0);
+  if (!msg.m) return;
+  $('timer').classList.remove('hidden');
+  const upd = () => {
+    const left = msg.m * 60 - elapsed();
+    if (left > 0) { $('timer').textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'); $('timer').classList.toggle('low', left <= 30); return; }
+    stopTimer(); $('timer').textContent = "Time's up. Bandar."; $('timer').classList.add('low');
+    $('timer').insertAdjacentHTML('afterend', '<p class="meta" style="margin:0 0 8px">You can still send your solution, but no certificate now.</p>');
+  };
+  tick = setInterval(upd, 1000); upd();
+}
+function stopTimer() { clearInterval(tick); }
+function showMake() { const other = msg.cert ? (msg.to === me ? msg.by : msg.to) : msg.f;
+  $('maketitle').textContent = 'Your turn: challenge ' + other; $('make').classList.remove('hidden'); }
+
+function boot() {
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('me').textContent = me;
+  if (!msg) return;
+  if (msg.cert) { showCert(msg); $('make').classList.add('hidden'); showMake(); return; }
+  $('view').classList.remove('hidden');
+  if (msg.f === me) {
+    // Opened your own link: just preview it
+    $('vmeta').textContent = msg.r ? 'Preview of your solution. Send this link back to whoever set the problem.' : 'Preview of your challenge. Send this link to a friend.';
+    $('vbody').innerHTML = render(msg);
+    return;
+  }
+  if (msg.r) {
+    // Someone's solution to your problem: judge it
+    const lim = msg.p?.m, late = lim && msg.e > lim * 60;
+    $('vmeta').innerHTML = `<b>${esc(msg.f)}</b>'s solution` + (msg.k > 1 ? ` (round ${msg.k})` : '') +
+      (msg.e != null ? ` · took ${fmt(msg.e)}` + (lim ? (late ? ` <span class="bad">(limit ${lim}m, late!)</span>` : ` <span class="ok">(limit ${lim}m)</span>`) : '') : '');
+    $('vbody').innerHTML = `<details class="orig meta"><summary>your problem</summary>${render(msg.p || {})}</details>` + render(msg);
+    $('make').classList.add('hidden');
+    $('verdict').classList.remove('hidden');
+  } else {
+    $('vmeta').innerHTML = `challenge from <b>${esc(msg.f)}</b>` + (msg.k > 1 ? ` · round ${msg.k}` : '');
+    $('vbody').innerHTML = (msg.n ? `<div class="note">Bandar. Solve it again.\n${esc(msg.f)} says: ${esc(msg.n)}</div>` : '') + render(msg);
+    if (msg.h) { $('hint').textContent = msg.h; $('hintbox').classList.remove('hidden'); }
+    $('make').classList.add('hidden');
+    $('solve').classList.remove('hidden');
+    startTimer();
+  }
+}
+
+composer('f_new', 'describe the problem…'); composer('f_sol', 'write your solution…');
+// Read the link, and never trust its contents
+const num = (v, max) => { v = Math.floor(+v); return v > 0 ? Math.min(v, max) : 0; };
+const str = (v, max) => typeof v === 'string' ? v.slice(0, max) : undefined;
+function sane(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  const o = { t: str(m.t, 2000), c: str(m.c, 4000), i: str(m.i, 200000), h: str(m.h, 200), n: str(m.n, 500), o: str(m.o, 200),
+    m: num(m.m, 600), k: num(m.k, 999) || 1, e: m.e == null ? undefined : num(m.e, 1e7), d: num(m.d, 1e14) || Date.now(),
+    f: clean(String(m.f || '')) || 'someone', to: clean(String(m.to || '')), by: clean(String(m.by || '')), r: !!m.r, cert: !!m.cert };
+  if (m.p) o.p = sane(m.p);
+  if (o.cert) { if (!o.to || !o.by) return null; }
+  else if (!o.t && !o.c && !o.i) return null;
+  return o;
+}
+if (location.hash.length > 1) { try { msg = sane(dec(location.hash.slice(1))); } catch {} if (!msg) alert('This link is broken.'); }
+window.addEventListener('hashchange', () => location.reload());
+for (const k of Object.keys(localStorage)) if (k.startsWith('og_t:') && Date.now() - localStorage[k] > 7 * 864e5) localStorage.removeItem(k);
+if (me) boot(); else { $('login').classList.remove('hidden'); $('uname').focus(); }
+</script>
+</body>
+</html>
