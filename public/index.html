@@ -39,7 +39,7 @@
   .sub { margin:0 0 24px; } .meta { font-size:13px; }
   label { display:block; }
   input, textarea { width:100%; font:inherit; font-size:16px; border-radius:0; -webkit-appearance:none; padding:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); margin:4px 0 12px; }
-  textarea { min-height:90px; resize:vertical; }
+  textarea { min-height:90px; max-height:70vh; resize:vertical; overflow-y:auto; }
   textarea.code { min-height:120px; font-size:14px; tab-size:2; }
   .btn { font:inherit; padding:10px 14px; margin:0 4px 8px 0; border-radius:0; -webkit-appearance:none; border:1px solid var(--fg); background:var(--fg); color:var(--bg); cursor:pointer; }
   .btn.ghost { background:none; color:var(--fg); }
@@ -547,6 +547,10 @@ function sane(m) {
   else if (!o.t && !o.c && !o.i) return null;
   return o;
 }
+// Text boxes grow with what you type (up to 70% of the screen)
+const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
+document.addEventListener('input', e => { if (e.target.tagName === 'TEXTAREA') grow(e.target); });
+const _rp = randomProblem; randomProblem = () => { _rp(); grow(forms.f_new.root.querySelector('[data-k="t"]')); };
 window.addEventListener('hashchange', () => location.reload());
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 for (const k of Object.keys(localStorage)) if (k.startsWith('og_t:') && Date.now() - localStorage[k] > 7 * 864e5) localStorage.removeItem(k);
