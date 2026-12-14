@@ -57,6 +57,11 @@
   summary { cursor:pointer; }
   header { display:flex; justify-content:space-between; align-items:baseline; }
   footer { margin:40px 0 24px; }
+  select { width:100%; font:inherit; font-size:16px; padding:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); margin:4px 0 12px; border-radius:0; }
+  input[type=checkbox] { -webkit-appearance:auto; appearance:auto; width:auto; margin:0; accent-color:var(--fg); }
+  label.inline { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:0 0 16px; }
+  .hrow { padding:4px 0; border-bottom:1px solid var(--line); }
+  .tag { border:1px solid var(--line); padding:0 6px; font-size:12px; }
   #nl-badge-frame { display:none !important; }
   @media (max-width:480px) { main { margin:20px auto; padding:0 12px; } .card { padding:12px; } .q { font-size:16px; } }
 </style>
@@ -77,7 +82,8 @@
   </section>
 
   <section id="app" class="hidden">
-    <p class="meta">You are <b id="me"></b> · <a href="#" onclick="logout();return false">change</a></p>
+    <p class="meta">You are <b id="me"></b> · <a href="#" onclick="showHist();return false">my games</a> · <a href="#" onclick="logout();return false">change</a></p>
+    <div id="hist" class="card hidden"></div>
 
     <!-- Incoming: a challenge or a reply -->
     <div id="view" class="card hidden">
@@ -89,7 +95,7 @@
       <div id="verdict" class="hidden">
         <label>Your comment</label>
         <textarea id="vc" maxlength="500" placeholder="nailed it! / close, but what about negative numbers?" style="min-height:60px"></textarea>
-        <button class="btn" onclick="accept()">Solved it</button>
+        <button class="btn" id="acceptBtn" onclick="accept()">Solved it</button>
         <button class="btn ghost" onclick="reject()">Not quite, try again</button>
         <div id="out_v"></div>
       </div>
@@ -109,8 +115,11 @@
     <div id="make">
       <h3 id="maketitle">Create a challenge</h3>
       <div id="f_new"></div>
+      <label>Difficulty <span class="meta">optional</span></label>
+      <select id="nl"><option value="0">not set</option><option value="1">easy</option><option value="2">medium</option><option value="3">Bandar-level</option></select>
       <label>Hint <span class="meta">optional</span></label><input id="nh" maxlength="200">
       <label>Time limit in minutes <span class="meta">optional</span></label><input id="nm" type="number" inputmode="numeric" min="1" max="600" placeholder="e.g. 5">
+      <label class="inline"><input type="checkbox" id="ng"> Group challenge <span class="meta">send to many, crown one Sikandar</span></label>
       <button class="btn" onclick="makeChallenge()">Get link</button>
       <div id="out_new"></div>
     </div>
@@ -119,10 +128,11 @@
 </main>
 
 <template id="tpl_compose">
-  <textarea data-k="t" maxlength="2000" placeholder="describe the problem…"></textarea>
+  <textarea data-k="t" maxlength="2000"></textarea>
   <div class="meta" style="margin:-6px 0 10px">
     <button class="link" data-act="code">+ code</button>
     <button class="link" data-act="photo">+ photo</button>
+    <span>or paste a screenshot</span>
     <input type="file" accept="image/*" class="hidden" data-k="file">
   </div>
   <textarea data-k="c" class="code hidden" maxlength="4000" placeholder="paste code here" spellcheck="false"></textarea>
@@ -140,24 +150,59 @@
 <script>
 const $ = id => document.getElementById(id);
 let me = localStorage.getItem('og_name');
-let msg = null;
+let msg = null, other = '';
+const LV = ['', 'easy', 'medium', 'Bandar-level'];
+const draftId = Math.random().toString(36).slice(2, 8);
 
 const clean = s => s.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 20);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const enc = o => { const b = new TextEncoder().encode(JSON.stringify(o)); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); };
-const dec = s => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0))));
+const store = (k, v) => { if (v !== undefined) return localStorage.setItem(k, JSON.stringify(v)); try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const fp = () => location.hash.slice(-20);
 
-// Shrink a photo so it fits in a link (~40 KB)
+// ---------- Links: text is compressed, photos travel as raw bytes ----------
+const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const flate = async (bytes, T) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new T('deflate-raw'))).arrayBuffer());
+const MIME = ['image/jpeg', 'image/webp'];
+async function enc(o) {
+  const imgs = [];
+  const json = JSON.stringify(o, (k, v) => typeof v === 'string' && v.startsWith('data:image/') ? (imgs.push(v), '\u0000' + (imgs.length - 1)) : v);
+  let body = new TextEncoder().encode(json), ver = 0;
+  if (window.CompressionStream) { body = await flate(body, CompressionStream); ver = 1; }
+  const parts = [Uint8Array.of(ver, imgs.length)];
+  for (const d of imgs) {
+    const bytes = unb64(d.slice(d.indexOf(',') + 1)), n = bytes.length;
+    parts.push(Uint8Array.of(Math.max(0, MIME.indexOf(d.slice(5, d.indexOf(';')))), n >> 16 & 255, n >> 8 & 255, n & 255), bytes);
+  }
+  parts.push(body);
+  const all = new Uint8Array(parts.reduce((n, x) => n + x.length, 0)); let off = 0;
+  for (const x of parts) { all.set(x, off); off += x.length; }
+  return '1' + b64(all).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function dec(s) {
+  if (s[0] !== '1') return JSON.parse(new TextDecoder().decode(unb64(s))); // older links
+  const a = unb64(s.slice(1)), imgs = []; let off = 2;
+  for (let i = 0; i < a[1]; i++) {
+    const type = a[off], n = a[off + 1] << 16 | a[off + 2] << 8 | a[off + 3]; off += 4;
+    imgs.push(`data:${MIME[type] || MIME[0]};base64,` + b64(a.subarray(off, off + n))); off += n;
+  }
+  let body = a.subarray(off); if (a[0] === 1) body = await flate(body, DecompressionStream);
+  return JSON.parse(new TextDecoder().decode(body), (k, v) => typeof v === 'string' && v[0] === '\u0000' ? imgs[+v.slice(1)] : v);
+}
+
+// Shrink a photo so it fits in a link (WebP when the browser can, else JPEG)
 function shrink(file) {
   return new Promise((ok, fail) => {
     const img = new Image();
     img.onload = () => {
       let out = '';
-      for (const [px, q] of [[700, .6], [550, .5], [400, .45]]) {
+      for (const [px, q] of [[800, .6], [600, .5], [450, .45]]) {
         const k = Math.min(1, px / Math.max(img.width, img.height)), cv = document.createElement('canvas');
         cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
         const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
-        out = cv.toDataURL('image/jpeg', q); if (out.length < 60000) break;
+        const w = cv.toDataURL('image/webp', q), j = cv.toDataURL('image/jpeg', q);
+        out = w.startsWith('data:image/webp') && w.length < j.length ? w : j;
+        if (out.length < 45000) break;
       }
       URL.revokeObjectURL(img.src); ok(out);
     };
@@ -165,18 +210,23 @@ function shrink(file) {
   });
 }
 
-// Composer: text + optional code + optional photo
+// Composer: text + optional code + optional photo (pick or paste)
 const forms = {};
 function composer(id, ph) {
   const root = $(id); root.append($('tpl_compose').content.cloneNode(true));
-  root.querySelector('[data-k="t"]').placeholder = ph;
   const q = k => root.querySelector(`[data-k="${k}"]`);
+  q('t').placeholder = ph;
   const f = { photo: '', root };
+  const setPhoto = async file => {
+    try { f.photo = await shrink(file); q('pv').querySelector('img').src = f.photo; q('pv').classList.remove('hidden'); } catch { alert("Couldn't read that image."); }
+  };
+  f.setPhoto = setPhoto;
   root.querySelector('[data-act="code"]').onclick = () => { q('c').classList.toggle('hidden'); q('c').focus(); };
   root.querySelector('[data-act="photo"]').onclick = () => q('file').click();
   root.querySelector('[data-act="rmphoto"]').onclick = () => { f.photo = ''; q('pv').classList.add('hidden'); q('file').value = ''; };
-  q('file').onchange = async e => { const file = e.target.files[0]; if (!file) return;
-    try { f.photo = await shrink(file); q('pv').querySelector('img').src = f.photo; q('pv').classList.remove('hidden'); } catch { alert("Couldn't read that image."); } };
+  q('file').onchange = e => e.target.files[0] && setPhoto(e.target.files[0]);
+  const paste = e => { const file = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/')); if (file) { e.preventDefault(); setPhoto(file); } };
+  q('t').addEventListener('paste', paste); q('c').addEventListener('paste', paste);
   q('c').onkeydown = e => { if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '  '); } };
   f.read = () => { const o = {}; const t = q('t').value.trim(), c = q('c').value.replace(/\s+$/, '');
     if (t) o.t = t; if (c && !q('c').classList.contains('hidden')) o.c = c; if (f.photo) o.i = f.photo; return o; };
@@ -187,22 +237,59 @@ function render(o) {
   let h = '';
   if (o.t) h += `<div class="q">${esc(o.t)}</div>`;
   if (o.c) h += `<pre><code>${esc(o.c)}</code></pre>`;
-  if (o.i && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(o.i)) h += `<img class="att" src="${o.i}">`;
+  if (o.i && /^data:image\/(jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(o.i)) h += `<img class="att" src="${o.i}">`;
   return h;
 }
-function showLink(outId, data) {
+async function showLink(outId, data, label) {
   const box = $(outId); box.innerHTML = ''; box.append($('tpl_out').content.cloneNode(true));
   const inp = box.querySelector('input'), note = box.querySelector('p');
-  inp.value = location.origin + location.pathname + '#' + enc(data);
+  if (label) box.querySelector('label').textContent = label;
+  inp.value = location.origin + location.pathname + '#' + await enc(data);
   const kb = Math.round(inp.value.length / 1024);
   note.textContent = kb > 30 ? `Link is ${kb} KB because of the photo. Some chat apps may cut long links.` : '';
   const done = () => note.textContent = 'Copied! Paste it in chat.';
   box.querySelector('[data-act="copy"]').onclick = () => (navigator.clipboard ? navigator.clipboard.writeText(inp.value) : Promise.reject())
     .then(done, () => { inp.select(); document.execCommand('copy'); done(); });
-  const say = data.cert ? `${data.to} is Sikandar!` : data.r ? 'My solution:' : data.n ? 'Bandar. Solve it again:' : 'Bored? Wanna solve a problem?';
+  const say = data.cert ? `${data.to} is Sikandar!` : data.r ? 'My solution:' : data.n ? 'Bandar. Solve it again:' : data.g ? 'Group challenge! Best answer wins:' : 'Bored? Wanna solve a problem?';
   box.querySelector('[data-act="wa"]').href = 'https://wa.me/?text=' + encodeURIComponent(say + ' ' + inp.value);
   if (navigator.share) { const b = box.querySelector('[data-act="share"]'); b.classList.remove('hidden'); b.onclick = () => navigator.share({ url: inp.value }).catch(() => {}); }
 }
+
+// ---------- Scores between two players (carried in links, kept in this browser) ----------
+const pair = o => [me, o].sort().join('|');
+const getScore = o => (store('og_sc') || {})[pair(o)] || {};
+function setScore(o, s) { const all = store('og_sc') || {}; all[pair(o)] = s; store('og_sc', all); }
+function mergeScore(o, sc) {
+  if (!o || o === me || !sc) return;
+  const cur = getScore(o); let changed = false;
+  for (const n of [me, o]) if ((sc[n] || 0) > (cur[n] || 0)) { cur[n] = sc[n]; changed = true; }
+  if (changed) setScore(o, cur);
+}
+const scoreText = (a, b, s) => `${a} ${s[a] || 0} - ${s[b] || 0} ${b}`;
+const scoreLine = o => { const s = getScore(o); return o && (s[me] || s[o]) ? scoreText(me, o, s) : ''; };
+const withScore = (d, o) => { const s = getScore(o); if (o && (s[me] || s[o])) d.sc = { [me]: s[me] || 0, [o]: s[o] || 0 }; return d; };
+
+// ---------- My games: history kept in this browser ----------
+function addHist(key, kind, who, text) {
+  const h = store('og_h:' + me) || [];
+  if (h.some(x => x.key === key)) return false;
+  h.unshift({ key, kind, who, t: String(text || '').slice(0, 80), d: Date.now() }); store('og_h:' + me, h.slice(0, 100));
+  if (kind === 'sikandar' || kind === 'bandar') { const c = store('og_cnt:' + me) || {}; c[kind] = (c[kind] || 0) + 1; store('og_cnt:' + me, c); }
+  return true;
+}
+const HK = { sent: w => w ? `challenged ${w}` : 'sent a challenge', group: () => 'sent a group challenge', replied: w => `answered ${w}`,
+  sikandar: w => `Sikandar, set by ${w}`, bandar: w => `Bandar, from ${w}`, crowned: w => `made ${w} Sikandar`, bounced: w => `sent ${w} back` };
+function showHist() {
+  const box = $('hist'); if (box.classList.toggle('hidden')) return;
+  const c = store('og_cnt:' + me) || {}, h = store('og_h:' + me) || [], sc = store('og_sc') || {};
+  const rivals = Object.entries(sc).filter(([k]) => k.split('|').includes(me)).map(([k, s]) => `<div>${esc(scoreText(me, k.split('|').find(x => x !== me) || me, s))}</div>`).join('');
+  box.innerHTML = `<p style="margin-top:0"><b>Sikandar ${c.sikandar || 0}</b> · Bandar ${c.bandar || 0}</p>` +
+    (rivals ? `<div class="meta" style="margin-bottom:12px">${rivals}</div>` : '') +
+    (h.length ? h.slice(0, 30).map(x => `<div class="hrow"><span class="meta">${new Date(x.d).toLocaleDateString()}</span> ${esc((HK[x.kind] || (() => x.kind))(x.who))}<div class="meta">${esc(x.t)}</div></div>`).join('')
+      + `<p class="meta" style="margin-bottom:0"><a href="#" onclick="clearHist();return false">clear</a></p>`
+      : '<p class="meta" style="margin-bottom:0">Nothing yet. Send your first challenge.</p>');
+}
+function clearHist() { if (!confirm('Clear your history and scores?')) return; ['og_h:' + me, 'og_cnt:' + me].forEach(k => localStorage.removeItem(k)); const all = store('og_sc') || {}; for (const k of Object.keys(all)) if (k.split('|').includes(me)) delete all[k]; store('og_sc', all); $('hist').classList.add('hidden'); }
 
 function setName() { const n = clean($('uname').value); if (!n) return alert('Use letters, numbers, dot, dash or underscore.'); localStorage.setItem('og_name', n); me = n; boot(); }
 function logout() { localStorage.removeItem('og_name'); location.reload(); }
@@ -210,37 +297,46 @@ function logout() { localStorage.removeItem('og_name'); location.reload(); }
 function makeChallenge() {
   const body = forms.f_new.read();
   if (!body.t && !body.c && !body.i) return alert('Write something, add code, or add a photo.');
-  const h = $('nh').value.trim();
-  const data = { f: me, ...body };
+  const h = $('nh').value.trim(), l = +$('nl').value, g = $('ng').checked;
+  const data = { f: me, id: draftId, ...body };
   if (h) data.h = h;
+  if (l) data.l = l;
+  if (g) data.g = 1;
   const m = Math.round(+$('nm').value); if (m > 0) data.m = Math.min(m, 600);
+  if (other && !g) withScore(data, other);
+  addHist('sent:' + draftId, g ? 'group' : 'sent', g ? '' : other, body.t || 'code/photo problem');
   showLink('out_new', data);
 }
 
 // The problem itself, carried along replies so it can be sent again
-const problem = m => { const p = {}; for (const k of ['t', 'c', 'i', 'h', 'm']) if (m[k]) p[k] = m[k]; return p; };
+const problem = m => { const p = {}; for (const k of ['t', 'c', 'i', 'h', 'm', 'l', 'g', 'id']) if (m[k]) p[k] = m[k]; return p; };
 const short = (p = {}) => (p.t || (p.c ? 'a code problem' : 'a photo problem')).slice(0, 140);
 
 function makeReply() {
   const body = forms.f_sol.read();
   if (!body.t && !body.c && !body.i) return alert('Write your solution first.');
   stopTimer();
-  showLink('out_sol', { r: 1, f: me, p: problem(msg), k: msg.k || 1, e: elapsed(), ...body });
+  addHist('replied:' + (msg.id || fp()) + ':' + (msg.k || 1), 'replied', msg.f, short(msg));
+  showLink('out_sol', withScore({ r: 1, f: me, p: problem(msg), k: msg.k || 1, e: elapsed(), ...body }, msg.f));
 }
 
 // Verdict on a reply
 function reject() {
   const n = $('vc').value.trim();
   if (!n) return alert('Tell them what is missing, so they can try again.');
-  showLink('out_v', { f: me, ...problem(msg.p || {}), n, k: (msg.k || 1) + 1 });
-  $('out_v').querySelector('label').textContent = `Send this back to ${msg.f}`;
+  addHist('bounced:' + fp(), 'bounced', msg.f, short(msg.p));
+  showLink('out_v', withScore({ f: me, ...problem(msg.p || {}), n, k: (msg.k || 1) + 1 }, msg.f), `Send this back to ${msg.f}`);
 }
 function accept() {
   if (msg.p?.m && msg.e > msg.p.m * 60) {
     $('out_v').innerHTML = `<p class="bad">Over the time limit, so no certificate. ${esc(msg.f)} is Bandar this time.</p>`;
     $('verdict').querySelectorAll('button').forEach(b => b.disabled = true); showMake(); return;
   }
-  const c = { cert: 1, to: msg.f, by: me, o: short(msg.p), n: $('vc').value.trim(), k: msg.k || 1, e: msg.e, m: msg.p?.m, d: Date.now() };
+  const grp = msg.p?.g && msg.p.id ? store('og_g:' + msg.p.id) : null;
+  if (addHist('crowned:' + fp(), 'crowned', msg.f, short(msg.p))) { const s = getScore(msg.f); s[msg.f] = (s[msg.f] || 0) + 1; setScore(msg.f, s); }
+  if (grp) { grp.won = msg.f; store('og_g:' + msg.p.id, grp); }
+  const c = withScore({ cert: 1, to: msg.f, by: me, o: short(msg.p), n: $('vc').value.trim(), k: msg.k || 1, e: msg.e, m: msg.p?.m, l: msg.p?.l, d: Date.now() }, msg.f);
+  if (grp) c.g = Object.keys(grp.a).length;
   showCert(c, `Send ${msg.f} their certificate`);
   $('verdict').classList.add('hidden');
   showMake();
@@ -267,15 +363,17 @@ function certImage(c) {
   g.textAlign = 'center';
   g.fillStyle = gold; g.font = `16px ${serif}`; g.fillText('C E R T I F I C A T E', W / 2, 100);
   g.fillStyle = '#111'; g.font = `bold 64px ${serif}`;
-  g.fillText(c.to === me ? 'You are Sikandar' : `${c.to} is Sikandar`, W / 2, 200);
-  g.font = `italic 30px ${serif}`; g.fillStyle = '#444'; g.fillText(c.to, W / 2, 255);
+  g.fillText(c.to === me ? 'You are Sikandar' : `${c.to} is Sikandar`, W / 2, 190);
+  g.font = `italic 30px ${serif}`; g.fillStyle = '#444'; g.fillText(c.to, W / 2, 240);
   const how = c.k > 1 ? `after ${c.k} rounds` : 'on the first attempt';
   const time = c.e != null ? `, in ${fmt(c.e)}` + (c.m ? ` (limit ${c.m}m)` : '') : '';
-  g.font = `22px ${serif}`; g.fillStyle = '#111'; g.fillText(`solved the problem set by ${c.by} ${how}${time}`, W / 2, 315);
-  g.fillStyle = '#f6f1e1'; g.fillRect(150, 345, W - 300, 120);
+  g.font = `22px ${serif}`; g.fillStyle = '#111'; g.fillText(`solved the problem set by ${c.by} ${how}${time}`, W / 2, 292);
+  const extra = [c.l && LV[c.l] + ' problem', c.g > 1 && `best of ${c.g} answers`, c.sc && scoreText(c.by, c.to, c.sc)].filter(Boolean).join('   ·   ');
+  if (extra) { g.font = `17px ${serif}`; g.fillStyle = '#777'; g.fillText(extra, W / 2, 324); }
+  g.fillStyle = '#f6f1e1'; g.fillRect(150, 350, W - 300, 120);
   g.fillStyle = '#333'; g.font = '18px ui-monospace, Menlo, Consolas, monospace';
-  wrap(g, c.o, W / 2, 385, W - 340, 28, 3);
-  if (c.n) { g.font = `italic 20px ${serif}`; g.fillStyle = '#555'; wrap(g, `"${c.n}" - ${c.by}`, W / 2, 520, W - 260, 28, 2); }
+  wrap(g, c.o, W / 2, 390, W - 340, 28, 3);
+  if (c.n) { g.font = `italic 20px ${serif}`; g.fillStyle = '#555'; wrap(g, `"${c.n}" - ${c.by}`, W / 2, 525, W - 260, 28, 2); }
   g.font = `14px ${serif}`; g.fillStyle = '#888'; g.fillText(`${new Date(c.d).toDateString()}  ·  Office Game`, W / 2, H - 70);
   return cv.toDataURL('image/png');
 }
@@ -283,7 +381,7 @@ function showCert(c, label) {
   const box = $('certbox'), src = certImage(c);
   box.innerHTML = `<img class="att" src="${src}" alt="certificate"><a class="meta" download="sikandar-${esc(c.to)}.png" href="${src}">download image</a><div id="out_c"></div>`;
   box.classList.remove('hidden');
-  if (label) { showLink('out_c', c); $('out_c').querySelector('label').textContent = label; }
+  if (label) showLink('out_c', c, label);
 }
 
 // Timer: starts when the link is first opened (remembered across reloads)
@@ -291,7 +389,7 @@ let t0 = 0, tick = null;
 const fmt = s => s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm ' + (s % 60) + 's' : Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm';
 const elapsed = () => t0 ? Math.round((Date.now() - t0) / 1000) : undefined;
 function startTimer() {
-  const key = 'og_t:' + location.hash.slice(-40) + (msg.k || 1);
+  const key = 'og_t:' + fp() + (msg.k || 1);
   t0 = +localStorage.getItem(key) || Date.now(); localStorage.setItem(key, t0);
   if (!msg.m) return;
   $('timer').classList.remove('hidden');
@@ -300,17 +398,26 @@ function startTimer() {
     if (left > 0) { $('timer').textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'); $('timer').classList.toggle('low', left <= 30); return; }
     stopTimer(); $('timer').textContent = "Time's up. Bandar."; $('timer').classList.add('low');
     $('timer').insertAdjacentHTML('afterend', '<p class="meta" style="margin:0 0 8px">You can still send your solution, but no certificate now.</p>');
+    addHist('late:' + fp() + (msg.k || 1), 'bandar', msg.f, "time's up: " + short(msg));
   };
   tick = setInterval(upd, 1000); upd();
 }
 function stopTimer() { clearInterval(tick); }
-function showMake() { const other = msg.cert ? (msg.to === me ? msg.by : msg.to) : msg.f;
-  $('maketitle').textContent = 'Your turn: challenge ' + other; $('make').classList.remove('hidden'); }
+function showMake() { if (other) $('maketitle').textContent = 'Your turn: challenge ' + other; $('make').classList.remove('hidden'); }
 
+const tags = m => [m.l && `<span class="tag">${LV[m.l]}</span>`, m.g && '<span class="tag">group</span>'].filter(Boolean).join(' ');
 function boot() {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('me').textContent = me;
   if (!msg) return;
-  if (msg.cert) { showCert(msg); $('make').classList.add('hidden'); showMake(); return; }
+  other = msg.cert ? (msg.to === me ? msg.by : msg.to) : msg.f === me ? '' : msg.f;
+  if (other === me) other = '';
+  mergeScore(other, msg.sc);
+  const sl = scoreLine(other), scoreHtml = sl ? `<div class="meta">${esc(sl)}</div>` : '';
+  if (msg.cert) {
+    if (msg.to === me) addHist('sik:' + fp(), 'sikandar', msg.by, msg.o);
+    showCert(msg); $('certbox').insertAdjacentHTML('beforeend', scoreHtml);
+    $('make').classList.add('hidden'); if (other) showMake(); return;
+  }
   $('view').classList.remove('hidden');
   if (msg.f === me) {
     // Opened your own link: just preview it
@@ -320,14 +427,27 @@ function boot() {
   }
   if (msg.r) {
     // Someone's solution to your problem: judge it
-    const lim = msg.p?.m, late = lim && msg.e > lim * 60;
-    $('vmeta').innerHTML = `<b>${esc(msg.f)}</b>'s solution` + (msg.k > 1 ? ` (round ${msg.k})` : '') +
-      (msg.e != null ? ` · took ${fmt(msg.e)}` + (lim ? (late ? ` <span class="bad">(limit ${lim}m, late!)</span>` : ` <span class="ok">(limit ${lim}m)</span>`) : '') : '');
-    $('vbody').innerHTML = `<details class="orig meta"><summary>your problem</summary>${render(msg.p || {})}</details>` + render(msg);
+    const p = msg.p || {}, lim = p.m, late = lim && msg.e > lim * 60;
+    $('vmeta').innerHTML = `<b>${esc(msg.f)}</b>'s solution ${tags(p)}` + (msg.k > 1 ? ` (round ${msg.k})` : '') +
+      (msg.e != null ? ` · took ${fmt(msg.e)}` + (lim ? (late ? ` <span class="bad">(limit ${lim}m, late!)</span>` : ` <span class="ok">(limit ${lim}m)</span>`) : '') : '') + scoreHtml;
+    let grpHtml = '';
+    if (p.g && p.id) {
+      // Group challenge: collect every answer that reaches you, then crown one
+      const grp = store('og_g:' + p.id) || { a: {} }; grp.a[msg.f] = location.hash.slice(1);
+      try { store('og_g:' + p.id, grp); } catch {}
+      const names = Object.keys(grp.a);
+      grpHtml = `<div class="note">Group challenge: ${names.length} answer${names.length > 1 ? 's' : ''} so far: ` +
+        names.map(n => n === msg.f ? `<b>${esc(n)}</b>` : `<a href="#${esc(grp.a[n])}">${esc(n)}</a>`).join(' · ') +
+        (grp.won ? `\nSikandar already crowned: <b>${esc(grp.won)}</b>` : '\nOpen each answer, then crown the best one.') + '</div>';
+      $('acceptBtn').textContent = 'Crown Sikandar';
+      if (grp.won) $('acceptBtn').disabled = true;
+    }
+    $('vbody').innerHTML = grpHtml + `<details class="orig meta"><summary>your problem</summary>${render(p)}</details>` + render(msg);
     $('make').classList.add('hidden');
     $('verdict').classList.remove('hidden');
   } else {
-    $('vmeta').innerHTML = `challenge from <b>${esc(msg.f)}</b>` + (msg.k > 1 ? ` · round ${msg.k}` : '');
+    $('vmeta').innerHTML = `challenge from <b>${esc(msg.f)}</b> ${tags(msg)}` + (msg.k > 1 ? ` · round ${msg.k}` : '') + (msg.g ? ' · best answer wins' : '') + scoreHtml;
+    if (msg.n) addHist('bandar:' + fp(), 'bandar', msg.f, short(msg));
     $('vbody').innerHTML = (msg.n ? `<div class="note">Bandar. Solve it again.\n${esc(msg.f)} says: ${esc(msg.n)}</div>` : '') + render(msg);
     if (msg.h) { $('hint').textContent = msg.h; $('hintbox').classList.remove('hidden'); }
     $('make').classList.add('hidden');
@@ -345,23 +465,28 @@ function toggleTheme(save = true) {
 }
 toggleTheme(false);
 composer('f_new', 'describe the problem…'); composer('f_sol', 'write your solution…');
+
 // Read the link, and never trust its contents
 const num = (v, max) => { v = Math.floor(+v); return v > 0 ? Math.min(v, max) : 0; };
 const str = (v, max) => typeof v === 'string' ? v.slice(0, max) : undefined;
+const scSan = v => { if (!v || typeof v !== 'object') return undefined; const o = {}; for (const [k, n] of Object.entries(v).slice(0, 2)) { const c = clean(String(k)); if (c) o[c] = num(n, 1e6); } return o; };
 function sane(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
   const o = { t: str(m.t, 2000), c: str(m.c, 4000), i: str(m.i, 200000), h: str(m.h, 200), n: str(m.n, 500), o: str(m.o, 200),
     m: num(m.m, 600), k: num(m.k, 999) || 1, e: m.e == null ? undefined : num(m.e, 1e7), d: num(m.d, 1e14) || Date.now(),
+    l: num(m.l, 3), g: num(m.g, 999), id: (str(m.id, 12) || '').replace(/[^a-z0-9]/gi, '') || undefined, sc: scSan(m.sc),
     f: clean(String(m.f || '')) || 'someone', to: clean(String(m.to || '')), by: clean(String(m.by || '')), r: !!m.r, cert: !!m.cert };
   if (m.p) o.p = sane(m.p);
   if (o.cert) { if (!o.to || !o.by) return null; }
   else if (!o.t && !o.c && !o.i) return null;
   return o;
 }
-if (location.hash.length > 1) { try { msg = sane(dec(location.hash.slice(1))); } catch {} if (!msg) alert('This link is broken.'); }
 window.addEventListener('hashchange', () => location.reload());
 for (const k of Object.keys(localStorage)) if (k.startsWith('og_t:') && Date.now() - localStorage[k] > 7 * 864e5) localStorage.removeItem(k);
-if (me) boot(); else { $('login').classList.remove('hidden'); $('uname').focus(); }
+(async () => {
+  if (location.hash.length > 1) { try { msg = sane(await dec(location.hash.slice(1))); } catch {} if (!msg) alert('This link is broken.'); }
+  if (me) boot(); else { $('login').classList.remove('hidden'); $('uname').focus(); }
+})();
 </script>
 </body>
 </html>
