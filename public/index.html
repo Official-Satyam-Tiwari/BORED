@@ -22,6 +22,9 @@
 <meta name="twitter:image" content="https://bored-game.netlify.app/og.png">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Bored Game","alternateName":"Office Game","url":"https://bored-game.netlify.app/","description":"A free problem-solving game for friends and colleagues. Write a problem, send the link, they solve it and send one back.","applicationCategory":"GameApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Satyam Tiwari","url":"https://official-satyam-tiwari.github.io/","sameAs":["https://github.com/Official-Satyam-Tiwari"]}}</script>
 <meta name="theme-color" content="#fafafa">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23111'/%3E%3Ctext x='8' y='12.5' font-size='12' font-family='monospace' fill='%23fff' text-anchor='middle'%3E%3F%3C/text%3E%3C/svg%3E">
 <script>if ((localStorage.getItem('og_theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark') document.documentElement.classList.add('dark');</script>
 <style>
@@ -93,6 +96,8 @@
       <details id="hintbox" class="meta hidden"><summary>hint</summary><span id="hint"></span></details>
       <!-- Verdict on someone's solution -->
       <div id="verdict" class="hidden">
+        <label>Reaction <span class="meta">optional, shows on the certificate</span></label>
+        <select id="vr"><option value="">none</option><option>genius</option><option>clean</option><option>sneaky</option><option>how?!</option><option>finally</option><option>meh</option></select>
         <label>Your comment</label>
         <textarea id="vc" maxlength="500" placeholder="nailed it! / close, but what about negative numbers?" style="min-height:60px"></textarea>
         <button class="btn" id="acceptBtn" onclick="accept()">Solved it</button>
@@ -113,7 +118,7 @@
 
     <!-- Create a new challenge -->
     <div id="make">
-      <h3 id="maketitle">Create a challenge</h3>
+      <h3><span id="maketitle">Create a challenge</span> <button class="link" onclick="randomProblem()" style="font-weight:normal;margin-left:8px">random problem</button></h3>
       <div id="f_new"></div>
       <label>Difficulty <span class="meta">optional</span></label>
       <select id="nl"><option value="0">not set</option><option value="1">easy</option><option value="2">medium</option><option value="3">Bandar-level</option></select>
@@ -311,6 +316,45 @@ function makeChallenge() {
   showLink('out_new', data);
 }
 
+// Starter problems for when you have nobody's challenge to answer
+const STARTERS = [
+  'Without a calculator: what is 17 x 24?',
+  'Write a function that checks if a string is a palindrome, ignoring spaces and case.',
+  'You have 8 balls, one is heavier. Find it with a balance in 2 weighings. How?',
+  'Reverse the words in a sentence, not the letters. "hello world" -> "world hello".',
+  'How many times does the digit 7 appear when you write 1 to 100?',
+  'Find the missing number in an array containing 1..n with one number missing. O(n) time, O(1) space.',
+  'A clock shows 3:15. What is the angle between the hour and minute hands?',
+  'Explain why 0.1 + 0.2 is not exactly 0.3 in most programming languages.',
+  'Write FizzBuzz without using if, else, or the ternary operator.',
+  'You can climb 1 or 2 stairs at a time. How many ways to climb 10 stairs?',
+  'Two ropes each burn in exactly 60 minutes, unevenly. Measure 45 minutes.',
+  'Detect if a linked list has a cycle using O(1) extra memory.',
+  'What is the smallest number divisible by every number from 1 to 10?',
+  'Design a URL shortener. What are the 3 hardest parts?',
+  'Swap two integer variables without using a third variable.',
+  'A bat and a ball cost 1.10 total. The bat costs 1.00 more than the ball. How much is the ball?',
+  'Find the first non-repeating character in a string.',
+  'How would you test a function that returns a random number from 1 to 6?',
+  'Count the number of 1 bits in an integer. Bonus: without a loop over every bit.',
+  'Three switches outside a room, one bulb inside. You can enter once. Which switch is it?',
+  'Merge two sorted arrays into one sorted array in O(n + m).',
+  'What does this print and why? console.log([1, 2, 10].sort())',
+  'How many squares are there on a chessboard? (Not 64.)',
+  'Check if two strings are anagrams of each other in O(n).',
+  'You have a 3 litre and a 5 litre jug. Measure exactly 4 litres.',
+  'Write a function that flattens a nested array: [1, [2, [3, [4]]]] -> [1, 2, 3, 4].',
+  'Why is binary search O(log n)? Explain it to a non-programmer in two sentences.',
+  'Find two numbers in an array that add up to a target. Faster than O(n^2).',
+  'What is the next number: 1, 11, 21, 1211, 111221, ...?',
+  'Explain the difference between a process and a thread with an office analogy.'
+];
+function randomProblem() {
+  const t = forms.f_new.root.querySelector('[data-k="t"]');
+  let p; do p = STARTERS[Math.floor(Math.random() * STARTERS.length)]; while (STARTERS.length > 1 && p === t.value);
+  t.value = p; t.focus();
+}
+
 // The problem itself, carried along replies so it can be sent again
 const problem = m => { const p = {}; for (const k of ['t', 'c', 'i', 'h', 'm', 'l', 'g', 'id']) if (m[k]) p[k] = m[k]; return p; };
 const short = (p = {}) => (p.t || (p.c ? 'a code problem' : 'a photo problem')).slice(0, 140);
@@ -338,7 +382,7 @@ function accept() {
   const grp = msg.p?.g && msg.p.id ? store('og_g:' + msg.p.id) : null;
   if (addHist('crowned:' + fp(), 'crowned', msg.f, short(msg.p))) { const s = getScore(msg.f); s[msg.f] = (s[msg.f] || 0) + 1; setScore(msg.f, s); }
   if (grp) { grp.won = msg.f; store('og_g:' + msg.p.id, grp); }
-  const c = withScore({ cert: 1, to: msg.f, by: me, o: short(msg.p), n: $('vc').value.trim(), k: msg.k || 1, e: msg.e, m: msg.p?.m, l: msg.p?.l, d: Date.now() }, msg.f);
+  const c = withScore({ cert: 1, to: msg.f, by: me, o: short(msg.p), n: $('vc').value.trim(), x: $('vr').value || undefined, k: msg.k || 1, e: msg.e, m: msg.p?.m, l: msg.p?.l, d: Date.now() }, msg.f);
   if (grp) c.g = Object.keys(grp.a).length;
   showCert(c, `Send ${msg.f} their certificate`);
   $('verdict').classList.add('hidden');
@@ -371,7 +415,8 @@ function certImage(c) {
   const how = c.k > 1 ? `after ${c.k} rounds` : 'on the first attempt';
   const time = c.e != null ? `, in ${fmt(c.e)}` + (c.m ? ` (limit ${c.m}m)` : '') : '';
   g.font = `22px ${serif}`; g.fillStyle = '#111'; g.fillText(`solved the problem set by ${c.by} ${how}${time}`, W / 2, 292);
-  const extra = [c.l && LV[c.l] + ' problem', c.g > 1 && `best of ${c.g} answers`, c.sc && scoreText(c.by, c.to, c.sc)].filter(Boolean).join('   ·   ');
+  const fast = c.m && c.e != null && c.e <= c.m * 30;
+  const extra = [c.x && `reaction: ${c.x}`, fast && 'lightning fast', c.l && LV[c.l] + ' problem', c.g > 1 && `best of ${c.g} answers`, c.sc && scoreText(c.by, c.to, c.sc)].filter(Boolean).join('   ·   ');
   if (extra) { g.font = `17px ${serif}`; g.fillStyle = '#777'; g.fillText(extra, W / 2, 324); }
   g.fillStyle = '#f6f1e1'; g.fillRect(150, 350, W - 300, 120);
   g.fillStyle = '#333'; g.font = '18px ui-monospace, Menlo, Consolas, monospace';
@@ -379,6 +424,24 @@ function certImage(c) {
   if (c.n) { g.font = `italic 20px ${serif}`; g.fillStyle = '#555'; wrap(g, `"${c.n}" - ${c.by}`, W / 2, 525, W - 260, 28, 2); }
   g.font = `14px ${serif}`; g.fillStyle = '#888'; g.fillText(`${new Date(c.d).toDateString()}  ·  Office Game`, W / 2, H - 70);
   return cv.toDataURL('image/png');
+}
+function bandarImage(by, note) {
+  const W = 1000, H = 520, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'), serif = 'Georgia, "Times New Roman", serif';
+  g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = '#999'; g.lineWidth = 3; g.setLineDash([10, 8]); g.strokeRect(24, 24, W - 48, H - 48); g.setLineDash([]);
+  g.textAlign = 'center';
+  g.fillStyle = '#999'; g.font = `16px ${serif}`; g.fillText('N O T   A   C E R T I F I C A T E', W / 2, 95);
+  g.fillStyle = '#111'; g.font = `bold 72px ${serif}`; g.fillText('You are Bandar', W / 2, 190);
+  g.font = `italic 30px ${serif}`; g.fillStyle = '#555'; g.fillText('Solve it again.', W / 2, 245);
+  if (note) { g.font = `italic 22px ${serif}`; g.fillStyle = '#444'; wrap(g, `"${note}" - ${by}`, W / 2, 320, W - 240, 32, 3); }
+  g.font = `14px ${serif}`; g.fillStyle = '#999'; g.fillText(`${new Date().toDateString()}  ·  Office Game`, W / 2, H - 60);
+  return cv.toDataURL('image/png');
+}
+function showBandar() {
+  const box = $('bandar'); if (box.innerHTML) return box.classList.toggle('hidden');
+  const src = bandarImage(msg.f, msg.n);
+  box.innerHTML = `<img class="att" src="${src}" alt="Bandar card"><a class="meta" download="bandar.png" href="${src}">download image</a>`;
 }
 function showCert(c, label) {
   const box = $('certbox'), src = certImage(c);
@@ -451,7 +514,7 @@ function boot() {
   } else {
     $('vmeta').innerHTML = `challenge from <b>${esc(msg.f)}</b> ${tags(msg)}` + (msg.k > 1 ? ` · round ${msg.k}` : '') + (msg.g ? ' · best answer wins' : '') + scoreHtml;
     if (msg.n) addHist('bandar:' + fp(), 'bandar', msg.f, short(msg));
-    $('vbody').innerHTML = (msg.n ? `<div class="note">Bandar. Solve it again.\n${esc(msg.f)} says: ${esc(msg.n)}</div>` : '') + render(msg);
+    $('vbody').innerHTML = (msg.n ? `<div class="note">Bandar. Solve it again.\n${esc(msg.f)} says: ${esc(msg.n)}\n<a href="#" onclick="showBandar();return false">see your Bandar card</a></div><div id="bandar"></div>` : '') + render(msg);
     if (msg.h) { $('hint').textContent = msg.h; $('hintbox').classList.remove('hidden'); }
     $('make').classList.add('hidden');
     $('solve').classList.remove('hidden');
@@ -477,7 +540,7 @@ function sane(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
   const o = { t: str(m.t, 2000), c: str(m.c, 4000), i: str(m.i, 200000), h: str(m.h, 200), n: str(m.n, 500), o: str(m.o, 200),
     m: num(m.m, 600), k: num(m.k, 999) || 1, e: m.e == null ? undefined : num(m.e, 1e7), d: num(m.d, 1e14) || Date.now(),
-    l: num(m.l, 3), g: num(m.g, 999), id: (str(m.id, 12) || '').replace(/[^a-z0-9]/gi, '') || undefined, sc: scSan(m.sc),
+    l: num(m.l, 3), g: num(m.g, 999), id: (str(m.id, 12) || '').replace(/[^a-z0-9]/gi, '') || undefined, sc: scSan(m.sc), x: ['genius', 'clean', 'sneaky', 'how?!', 'finally', 'meh'].includes(m.x) ? m.x : undefined,
     f: clean(String(m.f || '')) || 'someone', to: clean(String(m.to || '')), by: clean(String(m.by || '')), r: !!m.r, cert: !!m.cert };
   if (m.p) o.p = sane(m.p);
   if (o.cert) { if (!o.to || !o.by) return null; }
@@ -485,6 +548,7 @@ function sane(m) {
   return o;
 }
 window.addEventListener('hashchange', () => location.reload());
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 for (const k of Object.keys(localStorage)) if (k.startsWith('og_t:') && Date.now() - localStorage[k] > 7 * 864e5) localStorage.removeItem(k);
 (async () => {
   if (location.hash.length > 1) { try { msg = sane(await dec(location.hash.slice(1))); } catch {} if (!msg) alert('This link is broken.'); }
